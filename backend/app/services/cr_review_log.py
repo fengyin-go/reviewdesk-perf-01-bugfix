@@ -26,6 +26,43 @@ class CrReviewLogService(BaseModuleService):
 
     ACTION_HOLD = None
 
+    def _create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+        missing = [
+            field for field in self.REQUIRED_FIELDS
+            if not str(values.get(field) or "").strip()
+        ]
+        if missing:
+            return None, f"缺少必填字段：{'、'.join(missing)}"
+
+        review_no = str(values.get("审查编号") or "").strip()
+        rows = store.rows(self.MODULE)
+
+        # 幂等：同一审查编号重复登记不产生第二件记录，直接返回原登记。
+        existing = next(
+            (row for row in rows if str(row.get("审查编号", "")).strip() == review_no),
+            None,
+        )
+        if existing is not None:
+            return existing, None
+
+        # 只接受服务端实际受理过的审查编号；未受理的编号不新增草稿。
+        intake = store.get_intake(review_no)
+        if intake is None:
+            return None, f"审查编号 {review_no} 未实际受理，不能登记审查记录"
+
+        entry = {"id": max((int(row.get("id", 0)) for row in rows), default=0) + 1}
+        entry.update({field: values.get(field) for field in self.LIST_FIELDS})
+        entry["审查编号"] = review_no
+        if not str(entry.get("登记编号") or "").strip():
+            entry["登记编号"] = review_no
+        # 生效版本以受理回执中实际使用的规则版本为准，登记时不可改写。
+        entry["生效版本"] = str(intake.get("rule_version") or entry.get("生效版本") or "")
+        entry["status"] = self.STATUS_ORDER[0]
+        entry["pending"] = True
+        entry["abnormal"] = False
+        rows.append(entry)
+        return entry, None
+
     def reviewer_workload(self) -> dict[str, Any]:
         """统计各审查人员的工作量分布。"""
         rows = store.rows(self.MODULE)

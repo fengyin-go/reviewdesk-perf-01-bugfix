@@ -64,6 +64,9 @@ export type FixSuggestion = {
 }
 
 export type ReviewResult = {
+  review_no: string
+  rule_version: string
+  accepted_at: string
   file_path: string
   language: string
   total_violations: number

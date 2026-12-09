@@ -52,6 +52,13 @@
           </div>
         </div>
 
+        <!-- 受理回执：结果归属的审查编号、文件与实际使用的规则版本 -->
+        <div class="result-receipt" data-testid="review-receipt">
+          <span>审查编号：<strong data-testid="receipt-no">{{ reviewStore.result.value.review_no }}</strong></span>
+          <span>文件：<code>{{ reviewStore.result.value.file_path }}</code></span>
+          <span>规则版本：<strong data-testid="receipt-version">{{ reviewStore.result.value.rule_version }}</strong></span>
+        </div>
+
         <!-- 严重度统计 -->
         <div class="severity-stats" v-if="reviewStore.grouped()">
           <div v-for="(items, severity) in reviewStore.grouped()" :key="severity" class="severity-stat" v-show="items.length">
@@ -118,8 +125,7 @@ async function handleReview() {
 
 function handleClear() {
   codeInput.value = ''
-  reviewStore.result.value = null
-  reviewStore.error.value = ''
+  reviewStore.clear()
 }
 
 onMounted(() => { reviewStore.loadRules(language.value) })
@@ -136,6 +142,7 @@ onMounted(() => { reviewStore.loadRules(language.value) })
 .result-panel { background: var(--panel-bg, #fff); border-radius: 8px; padding: 20px; border: 1px solid var(--border-color, #e0e0e0); overflow-y: auto; max-height: 80vh; }
 .result-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
 .result-header h3 { margin: 0; }
+.result-receipt { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); background: #f0f4f8; border: 1px solid var(--border-color, #e0e0e0); border-radius: 6px; padding: 8px 12px; margin-bottom: 16px; }
 .summary-badge { padding: 4px 12px; border-radius: 20px; font-weight: 700; font-size: 13px; color: #fff; }
 .badge-good { background: #27ae60; }
 .badge-warn { background: #e67e22; }

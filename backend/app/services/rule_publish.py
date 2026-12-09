@@ -26,6 +26,16 @@ class RulePublishService(BaseModuleService):
 
     ACTION_HOLD = None
 
+    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+        entry, message = super()._run_action(entry_id, action)
+        if entry is not None and action == "确认发布":
+            # 发布确认后切换当前生效规则版本；此后受理的审查按新版本登记，
+            # 此前已受理的审查仍归属其受理时实际使用的版本。
+            version = str(entry.get("生效版本") or "").strip()
+            if version:
+                store.set_kv("current_rule_version", version)
+        return entry, message
+
     def release_history(self) -> list[dict[str, Any]]:
         """获取规则发布历史记录。"""
         rows = store.rows(self.MODULE)

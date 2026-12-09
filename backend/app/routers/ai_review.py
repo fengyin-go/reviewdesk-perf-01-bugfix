@@ -60,14 +60,21 @@ class ReviewStatsRequest(BaseModel):
 def run_review(req: ReviewRequest):
     """对代码片段执行 AI 审查。
 
+    受理时快照当前生效的规则版本并持久化回执，审查编号可用于审查记录登记。
+    审查结果永远归属本次提交的文件与受理时实际使用的规则版本。
+
     Returns:
-        rules_matched, violations, fix_suggestions
+        review_no, rule_version, rules_matched, violations, fix_suggestions
     """
     rules = None
     if req.rule_ids:
         rules = [r for r in BUILTIN_RULES if r.rule_id in req.rule_ids]
         if not rules:
             raise HTTPException(422, f"未找到指定规则：{req.rule_ids}")
+
+    # 受理瞬间绑定当前生效的规则版本：发布新版后受理的审查用新版，
+    # 此前已受理的审查仍归属它实际使用的旧版。
+    rule_version = store.current_rule_version()
 
     results = match_rules(req.code, req.file_path, rules, req.language)
     suggestions = generate_fix_suggestions(results, req.code, req.file_path)
@@ -77,24 +84,75 @@ def run_review(req: ReviewRequest):
         sev = r.severity.value
         by_severity[sev] = by_severity.get(sev, 0) + 1
 
+    violations = [
+        {
+            "rule_id": r.rule.rule_id,
+            "rule_name": r.rule.name,
+            "severity": r.severity.value,
+            "line": r.line,
+            "code_snippet": r.code_snippet,
+            "message": r.message,
+        }
+        for r in results
+    ]
+
+    review_no = store.save_intake({
+        "file_path": req.file_path,
+        "language": req.language,
+        "code": req.code,
+        "rule_version": rule_version,
+        "total_violations": len(results),
+        "by_severity": by_severity,
+        "violations": violations,
+        "fix_suggestions": suggestions,
+    })
+    intake = store.get_intake(review_no) or {}
+
     return {
+        "review_no": review_no,
+        "rule_version": rule_version,
+        "accepted_at": intake.get("accepted_at", ""),
         "file_path": req.file_path,
         "language": req.language,
         "total_violations": len(results),
         "by_severity": by_severity,
-        "violations": [
-            {
-                "rule_id": r.rule.rule_id,
-                "rule_name": r.rule.name,
-                "severity": r.severity.value,
-                "line": r.line,
-                "code_snippet": r.code_snippet,
-                "message": r.message,
-            }
-            for r in results
-        ],
+        "violations": violations,
         "fix_suggestions": suggestions,
     }
+
+
+@review_router.get("/intakes")
+def list_intakes():
+    """列出全部已受理审查的回执摘要（含登记状态），供审查记录工作台回查。"""
+    registered = {
+        str(row.get("审查编号", "")).strip()
+        for row in store.rows("cr_review_log")
+    }
+    items = []
+    for intake in store.list_intakes():
+        items.append({
+            "review_no": intake["review_no"],
+            "file_path": intake.get("file_path", ""),
+            "language": intake.get("language", ""),
+            "rule_version": intake.get("rule_version", ""),
+            "total_violations": intake.get("total_violations", 0),
+            "accepted_at": intake.get("accepted_at", ""),
+            "registered": intake["review_no"] in registered,
+        })
+    return {"total": len(items), "items": items}
+
+
+@review_router.get("/intake/{review_no}")
+def get_intake(review_no: str):
+    """凭审查编号查询受理回执：违规明细、原文件与实际使用的规则版本。"""
+    intake = store.get_intake(review_no)
+    if intake is None:
+        raise HTTPException(404, f"审查编号 {review_no} 未受理或不存在")
+    registered = any(
+        str(row.get("审查编号", "")).strip() == review_no
+        for row in store.rows("cr_review_log")
+    )
+    return {**intake, "registered": registered}
 
 
 @review_router.post("/batch")
